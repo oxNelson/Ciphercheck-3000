@@ -1,0 +1,56 @@
+name: Staging Database Migrations
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate-staging:
+    name: Apply and Verify Neon Staging Migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify MIGRATION_DATABASE_URL secret is configured
+        shell: bash
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          trimmed="${MIGRATION_DATABASE_URL:-}"
+          trimmed="${trimmed//[[:space:]]/}"
+          if [ -z "$trimmed" ]; then
+            echo "::error::Repository secret MIGRATION_DATABASE_URL is not configured or is empty."
+            exit 1
+          fi
+          unset MIGRATION_DATABASE_URL trimmed
+          echo "MIGRATION_DATABASE_URL secret is present."
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply pending database migrations
+        env:
+          NODE_ENV: production
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: npm run db:migrate
+
+      - name: Verify applied migrations and schema readiness
+        env:
+          NODE_ENV: production
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: npm run db:migrate -- --verify
